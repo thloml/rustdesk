@@ -43,8 +43,10 @@ fn finish_macos_update(result: hbb_common::ResultType<()>) -> Option<CoreMainAct
 /// If it returns [`Some`], the action determines whether to start the UI or report failure.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn core_main() -> Option<CoreMainAction> {
-    // ERP 定制：品牌名。须在 global_init 之前设置，配置文件/日志目录等路径由 APP_NAME 派生
-    *config::APP_NAME.write().unwrap() = "宏运桌面".to_owned();
+    // ERP 定制：品牌名。须在 global_init 之前设置，配置文件/日志目录等路径由 APP_NAME 派生。
+    // 只能用 ASCII：安装器把 APP_NAME 插入特权脚本/服务名/注册表（platform::validate_install_app_name
+    // 会拒绝其他字符），中文显示名由 Dart 侧 kBrandName 承担
+    *config::APP_NAME.write().unwrap() = "hongyundesk".to_owned();
     if !crate::common::global_init() {
         return None;
     }
