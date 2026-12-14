@@ -2250,7 +2250,17 @@ async fn secure_tcp_impl(conn: &mut Stream, key: &str, log_on_success: bool) -> 
     if use_ws() {
         return Ok(());
     }
-    key_exchange(conn, key, log_on_success).await.map(|_| ())
+    if let Err(err) = key_exchange(conn, key, log_on_success).await {
+        // Old hbbs builds keep this socket silent instead of sending the key
+        // exchange, so the read times out. They speak the plain protocol on this
+        // leg; continue unencrypted rather than failing the whole session (the
+        // same exposure as clients from before the key exchange existed).
+        if !err.to_string().contains("deadline") {
+            return Err(err);
+        }
+        log::warn!("Server did not initiate key exchange, continuing unencrypted: {err}");
+    }
+    Ok(())
 }
 
 /// The server's key exchange on `conn`. `Ok(true)` once the stream is encrypted. `Ok(false)`

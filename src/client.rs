@@ -857,7 +857,10 @@ impl Client {
         };
 
         let switch_code = interface.get_switch_code();
-        let legacy_secure = !key.is_empty() && (!token.is_empty() || !switch_code.is_empty());
+        // A login token does not imply a server that initiates the key exchange
+        // (only rustdesk-server-pro does); waiting on an OSS hbbs deadlocks until
+        // READ_TIMEOUT, so only the switch code, a PRO feature, opts in here.
+        let legacy_secure = !key.is_empty() && !switch_code.is_empty();
         let carries_offer = webrtc_offerer.as_ref().and_then(|g| g.stream()).is_some();
         // Counted from before the key exchange, so the exchange spends the UDP NAT test's own
         // wait rather than replacing it: the test runs beside both.
@@ -952,7 +955,9 @@ impl Client {
         };
         msg_out.set_punch_hole_request(PunchHoleRequest {
             id: peer.to_owned(),
-            token: token.to_owned(),
+            // OSS hbbs never reads this field; blank it so the ERP session token
+            // never crosses the unencrypted rendezvous leg. Restore on a PRO server.
+            token: "".to_owned(),
             nat_type: nat_type.into(),
             licence_key: key.to_owned(),
             conn_type: conn_type.into(),
@@ -1791,7 +1796,7 @@ impl Client {
         rendezvous_server: &str,
         secure: bool,
         key: &str,
-        token: &str,
+        _token: &str,
         conn_type: ConnType,
         switch_code: &str,
     ) -> ResultType<Stream> {
@@ -1805,7 +1810,7 @@ impl Client {
                 .await
                 .with_context(|| "Failed to connect to rendezvous server")?;
 
-            if !key.is_empty() && (!token.is_empty() || !switch_code.is_empty()) {
+            if !key.is_empty() && !switch_code.is_empty() {
                 secure_tcp(&mut socket, key).await?;
             }
 
@@ -1822,7 +1827,8 @@ impl Client {
             );
             msg_out.set_request_relay(RequestRelay {
                 id: peer.to_owned(),
-                token: token.to_owned(),
+                // Same as the punch leg: never leak the ERP session token to hbbs.
+                token: "".to_owned(),
                 uuid: uuid.clone(),
                 relay_server: relay_server.clone(),
                 secure,
@@ -5223,7 +5229,7 @@ pub async fn hc_connection(
 async fn hc_connection_(
     rendezvous_server: String,
     mut rx: UnboundedReceiver<()>,
-    token: String,
+    _token: String,
 ) -> ResultType<()> {
     let mut timer = crate::rustdesk_interval(interval(crate::TIMER_OUT));
     let mut last_recv_msg = Instant::now();
@@ -5235,7 +5241,9 @@ async fn hc_connection_(
     crate::secure_tcp(&mut conn, &key).await?;
     let mut msg_out = RendezvousMessage::new();
     msg_out.set_hc(HealthCheck {
-        token,
+        // Same as the punch/relay legs: OSS hbbs never reads this field; do not
+        // send the ERP session token over the unencrypted rendezvous connection.
+        token: "".to_owned(),
         ..Default::default()
     });
     conn.send(&msg_out).await?;
