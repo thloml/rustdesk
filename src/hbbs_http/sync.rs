@@ -20,7 +20,8 @@ const TIME_CONN: Duration = Duration::from_secs(10);
 
 #[cfg(any(not(target_os = "ios"), test))]
 fn idle_heartbeat_interval() -> Duration {
-    const MIN_SECS: u64 = 15;
+    // ERP 定制：心跳周期 10 秒，服务端下发的服务器配置最迟一个周期内生效
+    const MIN_SECS: u64 = 10;
     const MAX_SECS: u64 = 300;
     let value = Config::get_option(keys::OPTION_API_IDLE_HEARTBEAT_INTERVAL_SECONDS);
     let seconds = value.trim().parse::<u64>().unwrap_or(MIN_SECS);
@@ -566,7 +567,8 @@ mod heartbeat_tests {
     async fn switching_api_bypasses_the_idle_interval() {
         let url = "https://a.example/api/heartbeat";
         let last_sent = (url.to_owned(), Instant::now());
-        tokio::time::advance(super::TIME_CONN).await;
+        // ERP 定制：tick 与空闲心跳间隔同为 10 秒，推进半个 tick 仍早于空闲间隔
+        tokio::time::advance(super::TIME_CONN / 2).await;
         assert!(!idle_heartbeat_due(url, Some(&last_sent)));
         assert!(idle_heartbeat_due(
             "https://b.example/api/heartbeat",
@@ -585,7 +587,7 @@ mod heartbeat_tests {
             idle_heartbeat_interval().as_secs()
         });
         OVERWRITE_SETTINGS.write().unwrap().remove(key);
-        assert_eq!(actual, [15, 15, 15, 60, 300]);
+        assert_eq!(actual, [10, 10, 10, 60, 300]);
     }
 }
 
