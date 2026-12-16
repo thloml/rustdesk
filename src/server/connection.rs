@@ -1005,6 +1005,10 @@ impl Connection<'_> {
                                     );
                                 }
                                 _ => {
+                                    let clip = crate::clipboard_file::clear_file_size_flags_for_old_peer(
+                                        clip,
+                                        hbb_common::get_version_number(&conn.lr.version),
+                                    );
                                     allow_err!(conn.stream.send(&clip_2_msg(clip)).await);
                                 }
                             }
@@ -1067,6 +1071,8 @@ impl Connection<'_> {
                         ipc::Data::FileBlockFromCM { id, file_num, data, compressed, conn_id } => {
                             if conn_id == conn.inner.id() {
                                 conn.handle_file_block_from_cm(id, file_num, data, compressed).await;
+                                // Cancelled jobs also release their outstanding slots.
+                                conn.send_to_cm(ipc::Data::FileBlockConsumed);
                             }
                         }
                         ipc::Data::FileReadDone { id, file_num, conn_id } => {
@@ -2629,7 +2635,7 @@ impl Connection<'_> {
 
     // Auto Login: the password and Return the client would otherwise type itself, typed only if a
     // check right before finds the logon or lock screen.
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
     async fn type_auto_login_password(&self, password: String) {
         // A peer can send this at any rate, hence the throttled logs.
         let at_logon_screen = tokio::task::spawn_blocking(crate::platform::is_logon_screen)
@@ -3546,7 +3552,7 @@ impl Connection<'_> {
                     }
                     self.update_auto_disconnect_timer();
                 }
-                #[cfg(any(target_os = "windows", target_os = "macos"))]
+                #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
                 Some(message::Union::OsLogin(login)) => {
                     if self.peer_keyboard_enabled() {
                         self.type_auto_login_password(login.password).await;
@@ -3860,6 +3866,7 @@ impl Connection<'_> {
                                                 include_hidden: s.include_hidden,
                                                 conn_id: self.inner.id(),
                                                 overwrite_detection: od,
+                                                pipelined: true,
                                             });
                                         } else {
                                             // Handle file reading in Connection on non-Windows
@@ -5677,7 +5684,7 @@ impl Connection<'_> {
         let mut block = FileTransferBlock::new();
         block.id = id;
         block.file_num = file_num;
-        block.data = data.to_vec().into();
+        block.data = data;
         block.compressed = compressed;
 
         let mut msg = Message::new();
